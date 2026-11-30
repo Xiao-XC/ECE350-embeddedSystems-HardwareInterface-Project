@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from urllib.parse import urlparse
 
 
 ROOT = Path(__file__).resolve().parent
@@ -24,7 +25,8 @@ APP_ENV = os.environ.get("APP_ENV", "development").lower()
 SIMULATION_ENABLED = os.environ.get(
     "ENABLE_SIMULATION", "true" if APP_ENV != "production" else "false"
 ).lower() in ("1", "true", "yes")
-PIN_LIFETIME_SECONDS = 5 * 60
+PIN_LIFETIME_SECONDS = int(os.environ.get("PIN_LIFETIME_SECONDS", "60"))
+ALARM_RESULTS = ("EXPIRED", "LOCKED", "EMAIL_FAILED")
 MAX_ATTEMPTS = 5
 
 
@@ -169,7 +171,7 @@ def create_trigger():
         connection.execute("BEGIN IMMEDIATE")
         latest = connection.execute("SELECT * FROM events ORDER BY id DESC LIMIT 1").fetchone()
         current_status = expire_pending(connection, latest)
-        if current_status in ("PENDING", "VERIFIED"):
+        if current_status in ("PENDING", "VERIFIED", *ALARM_RESULTS):
             connection.rollback()
             raise ValueError("A verification is already active. Reset the system before triggering again.")
         cursor = connection.execute(
@@ -186,7 +188,7 @@ def create_trigger():
     except Exception as error:
         with connect_db() as connection:
             connection.execute(
-                "UPDATE events SET status = 'EMAIL_FAILED', email_status = 'FAILED' WHERE id = ?",
+                "UPDATE events SET status = CASE WHEN status = 'PENDING' THEN 'EMAIL_FAILED' ELSE status END, email_status = 'FAILED' WHERE id = ?",
                 (event_id,),
             )
         raise RuntimeError(str(error)) from error
@@ -199,6 +201,7 @@ def create_trigger():
 
 def get_status():
     with connect_db() as connection:
+        connection.execute("BEGIN IMMEDIATE")
         event = connection.execute("SELECT * FROM events ORDER BY id DESC LIMIT 1").fetchone()
         resulting_status = expire_pending(connection, event)
         if not event:
@@ -214,7 +217,7 @@ def get_status():
         if resulting_status == "VERIFIED":
             return {"status": "VERIFIED", "timestamp": event["verified_at"], "id": event["id"]}
         return {
-            "status": "IDLE",
+            "status": "ALARM" if resulting_status in ALARM_RESULTS else "IDLE",
             "timestamp": event["created_at"],
             "lastResult": resulting_status,
             "id": event["id"],
@@ -258,13 +261,13 @@ def verify_pin(pin):
         return {"ok": True, "status": "VERIFIED", "timestamp": isoformat(verified_at)}
 
 
-def reset_system():
+def reset_system(event_id=None, allow_alarm=False):
     with connect_db() as connection:
         connection.execute("BEGIN IMMEDIATE")
         event = connection.execute("SELECT * FROM events ORDER BY id DESC LIMIT 1").fetchone()
-        if not event or event["status"] != "VERIFIED":
+        if not event or (event_id is not None and event["id"] != event_id) or (event["status"] != "VERIFIED" and not (allow_alarm and event["status"] in ALARM_RESULTS)):
             connection.rollback()
-            raise ValueError("The system can only be reset after successful verification.")
+            raise ValueError("No matching event is eligible for this reset.")
         connection.execute("UPDATE events SET status = 'RESET' WHERE id = ?", (event["id"],))
 
 
@@ -329,6 +332,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def do_GET(self):
+        self.path = urlparse(self.path).path
         if self.path == "/api/status":
             self.send_json(200, get_status())
         elif self.path == "/api/history":
@@ -345,6 +349,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Not found."})
 
     def do_POST(self):
+        self.path = urlparse(self.path).path
         if self.path == "/api/trigger":
             if not self.authorized_pi():
                 self.send_json(401, {"error": "A valid Raspberry Pi bearer token is required."})
@@ -364,12 +369,29 @@ class Handler(BaseHTTPRequestHandler):
             result = verify_pin(pin)
             self.send_json(200 if result["ok"] else 400, result)
             return
+        elif self.path in ("/api/ack", "/api/owner-reset"):
+            if not self.authorized_pi():
+                self.send_json(401, {"error": "Hardware token required."})
+                return
+            body = self.read_json()
+            if body is None:
+                return
+            if type(body.get("id")) is not int:
+                self.send_json(400, {"error": "Event ID required."})
+                return
+            try:
+                reset_system(body["id"], allow_alarm=self.path == "/api/owner-reset")
+            except ValueError as error:
+                self.send_json(409, {"error": str(error)})
+                return
+            self.send_json(200, {"status": "IDLE"})
+            return
         elif self.path == "/api/reset":
-            if self.headers.get("X-Requested-With") != "SentinelDashboard":
+            if not SIMULATION_ENABLED or self.headers.get("X-Requested-With") != "SentinelDashboard":
                 self.send_json(403, {"error": "A dashboard request is required."})
                 return
             try:
-                reset_system()
+                reset_system(allow_alarm=True)
             except ValueError as error:
                 self.send_json(409, {"error": str(error)})
                 return
@@ -411,7 +433,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     initialize_db()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"Security verification dashboard listening on http://{HOST}:{PORT}")
+    print(f"MVIDIA Automatic Security System listening on http://{HOST}:{PORT}")
     print("Set PI_API_TOKEN and ALERT_EMAIL, then configure Resend or SMTP for email delivery.")
     try:
         server.serve_forever()
