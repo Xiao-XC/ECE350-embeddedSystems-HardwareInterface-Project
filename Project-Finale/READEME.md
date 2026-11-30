@@ -15,3 +15,8 @@ export HOST="0.0.0.0"
 export PIN_LIFETIME_SECONDS="60"
 export ENABLE_SIMULATION="true"
 ```
+
+Final Website access link
+```
+http://169.254.20.197:8000/
+```
