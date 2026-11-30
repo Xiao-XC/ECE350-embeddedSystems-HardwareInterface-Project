@@ -18,6 +18,9 @@ $env:SMTP_PASSWORD = "nryx lxdy mjdh fget"
 $env:SMTP_FROM = "mvidiacode@gmail.com"
 $env:PI_API_TOKEN = (python -c "import secrets; print(secrets.token_hex(32))")
 $env:ENABLE_SIMULATION = "true"
+
+$env:PIN_LIFETIME_SECONDS = "60"
+python app.py
 ```
 
 Open `http://localhost:8000`. The app creates `data/security.db` and a private
