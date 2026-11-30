@@ -10,10 +10,14 @@ codes, `PI_API_TOKEN` to a long random token shared with the Raspberry Pi, and
 either `RESEND_API_KEY` (optionally `RESEND_FROM`) or SMTP settings. Start with:
 
 ```powershell
-$env:ALERT_EMAIL = "you@gmail.com"
-$env:PI_API_TOKEN = "replace-with-a-long-random-token"
-$env:RESEND_API_KEY = "re_..."
-python app.py
+$env:ALERT_EMAIL = "mvidiacode@gmail.com"
+$env:SMTP_HOST = "smtp.gmail.com"
+$env:SMTP_PORT = "587"
+$env:SMTP_USER = "mvidiacode@gmail.com"
+$env:SMTP_PASSWORD = "YOUR_NEW_APP_PASSWORD"
+$env:SMTP_FROM = "mvidiacode@gmail.com"
+$env:PI_API_TOKEN = (python -c "import secrets; print(secrets.token_hex(32))")
+$env:ENABLE_SIMULATION = "true"
 ```
 
 Open `http://localhost:8000`. The app creates `data/security.db` and a private
