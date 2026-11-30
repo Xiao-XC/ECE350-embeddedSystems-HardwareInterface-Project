@@ -12,7 +12,7 @@ export SMTP_FROM="mvidiacode@gmail.com"
 export PI_API_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 
 export HOST="0.0.0.0"
-export PIN_LIFETIME_SECONDS="60"
+export PIN_LIFETIME_SECONDS="30"
 export ENABLE_SIMULATION="true"
 ```
 
