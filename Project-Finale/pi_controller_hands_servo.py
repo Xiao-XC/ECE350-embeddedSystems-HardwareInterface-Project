@@ -8,7 +8,7 @@ from pathlib import Path
 import json
 import os
 import time
-from threading import RLock, Timer
+from threading import RLock, Timer, Event, Thread
 from urllib.request import Request, urlopen
 
 BASE = os.environ.get('ASS_URL', 'http://127.0.0.1:8000').rstrip('/')
@@ -45,6 +45,8 @@ class Outputs:
         pin = int(os.environ.get('BUZZER_GPIO', '18'))
         self.passive = os.environ.get('BUZZER_TYPE', 'passive') == 'passive'
         self.buzzer = PWMOutputDevice(pin, frequency=1000) if self.passive else Buzzer(pin)
+        self._alarm_stop = Event()
+        self._alarm_thread = None
         # Servo settings adapted from ECE 350 Lab 3.
         self.servo = AngularServo(servo_pin, min_angle=0, max_angle=180,
                                   min_pulse_width=0.0005, max_pulse_width=0.0025,
@@ -80,6 +82,40 @@ class Outputs:
             self._timer.start()
             print('Door: UNLOCKED (temporary)', flush=True)
 
+    def _play_alarm(self):
+        # Happy Birthday, transposed to a higher register for a piezo buzzer.
+        # Each pair is frequency (Hz), duration in beats.
+        melody = (
+            (784, .75), (784, .25), (880, 1), (784, 1), (1047, 1), (988, 2),
+            (784, .75), (784, .25), (880, 1), (784, 1), (1175, 1), (1047, 2),
+            (784, .75), (784, .25), (1568, 1), (1319, 1), (1047, 1), (988, 1), (880, 2),
+            (1397, .75), (1397, .25), (1319, 1), (1047, 1), (1175, 1), (1047, 2),
+        )
+        beat = 0.36
+        try:
+            while not self._alarm_stop.is_set():
+                for frequency, beats in melody:
+                    if self._alarm_stop.is_set():
+                        return
+                    self.buzzer.frequency = frequency*3
+                    self.buzzer.value = 0.5
+                    if self._alarm_stop.wait(beat * beats * 0.9):
+                        return
+                    self.buzzer.off()
+                    if self._alarm_stop.wait(beat * beats * 0.1):
+                        return
+                if self._alarm_stop.wait(0.5):
+                    return
+        finally:
+            self.buzzer.off()
+
+    def _stop_alarm(self):
+        self._alarm_stop.set()
+        if self._alarm_thread is not None:
+            self._alarm_thread.join()
+            self._alarm_thread = None
+        self.buzzer.off()
+
     def set(self, state):
         if state != 'SAFE' and (self.state != state or not self.locked):
             self.lock_door()
@@ -88,7 +124,7 @@ class Outputs:
         self.green.off()
         self.yellow.off()  # Stops the background blink.
         self.red.off()
-        self.buzzer.off()
+        self._stop_alarm()
         if state == 'SAFE':
             self.green.on()
         elif state == 'WARNING':
@@ -96,13 +132,16 @@ class Outputs:
         elif state == 'ALARM':
             self.red.on()
             if self.passive:
-                self.buzzer.value = 0.5
+                self._alarm_stop.clear()
+                self._alarm_thread = Thread(target=self._play_alarm, daemon=True)
+                self._alarm_thread.start()
             else:
                 self.buzzer.on()
         self.state = state
         print('Hardware state:', state, flush=True)
 
     def close(self):
+        self._stop_alarm()
         self.lock_door()
         time.sleep(0.5)
         self.servo.close()
@@ -116,7 +155,7 @@ def hardware_test():
     try:
         for state in ('SAFE', 'WARNING', 'ALARM', 'SAFE'):
             outputs.set(state)
-            time.sleep(3)
+            time.sleep(12 if state == 'ALARM' else 3)
         outputs.unlock_door()
         time.sleep(outputs.unlock_seconds + 0.5)
     finally:
