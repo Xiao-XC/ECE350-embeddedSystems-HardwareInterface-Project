@@ -1,22 +1,8 @@
 Final project builds 
 
 
-``` terminal in linxu copy and paste
-export ALERT_EMAIL="mvidiacode@gmail.com"
-export SMTP_HOST="smtp.gmail.com"
-export SMTP_PORT="587"
-export SMTP_USER="mvidiacode@gmail.com"
-export SMTP_PASSWORD="nryx lxdy mjdh fget"
-export SMTP_FROM="mvidiacode@gmail.com"
+<img width="4032" height="3024" alt="IMG_3359" src="https://github.com/user-attachments/assets/1ad8aaa3-92b7-402c-9823-97c2b40ead13" />
 
-export PI_API_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
 
-export HOST="0.0.0.0"
-export PIN_LIFETIME_SECONDS="30"
-export ENABLE_SIMULATION="true"
-```
 
-Final Website access link
-```
-http://169.254.20.197:8000/
-```
+<img width="3024" height="4032" alt="IMG_3360" src="https://github.com/user-attachments/assets/6356ff82-82fe-48d9-9f59-9a1e7b9780f7" />
